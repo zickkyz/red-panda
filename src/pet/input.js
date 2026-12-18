@@ -139,10 +139,8 @@ export function createInput(ctx) {
 
   return {
     // Called by a UI button's pointerdown: the prop appears under the finger and follows it.
-    // With a click or key event (no pointer to follow) the thing is handed to the panda instead.
     grab(kind, event) {
       leave();
-      if (event?.type !== 'pointerdown') { props.offer(kind); return; }
       start(event); aim(event, touch ? LIFT : 0); if (!onPlane()) hit.set(0, 0.95, 0.75);
       drag = props.spawn(kind, hit); last.copy(hit); forget(); cursor('grabbing');
     },

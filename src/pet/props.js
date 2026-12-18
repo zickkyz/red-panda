@@ -2,7 +2,7 @@
 // Food, toys, brush and effects. One active prop at a time. Kinds: apple, bamboo, ball, leaf, brush.
 // A prop is { kind, position (world Vector3), state: 'drag'|'free'|'held', eaten: 0..1, hit(velocity)?, remove() }.
 //   drag: input.js moves it.  free: physics here.  held: follow the midpoint of ctx.anchors.handL/handR.
-// Also here: prop.radius (for picking), prop.velocity, props.touch (the glow under a stroking hand), props.offer().
+// Also here: prop.radius (for picking), prop.velocity, props.touch (the glow under a stroking hand).
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { BRANCH, HIND_FOOT } from '../shared/constants.js';
@@ -289,13 +289,6 @@ export function createProps(ctx) {
       carry(m, 'drag', ctx.time, 1); m.mesh.position.copy(prop.position);
       return props.active = prop;
     },
-    // Without a pointer (keyboard): hand the thing over, toss it, or brush for a moment.
-    offer(kind) {
-      const toy = isToy(kind); p.set(toy ? 0.95 : 0, toy ? 1.5 : 0.95, 1.0);
-      const item = props.spawn(kind, ctx.joints.pelvis.localToWorld(p), kind === 'brush' ? 'drag' : 'free');
-      if (toy) item.velocity.set(-0.35, 1.5, -0.3);
-      if (kind === 'brush') item.auto = 0;
-    },
     update({ dt, time }) {
       if (!listening) { listening = true; listen(); } // the brain is created after the props
       for (const kind in models) if (models[kind].mesh.visible) updateModel(models[kind], dt, time);
@@ -317,7 +310,6 @@ export function createProps(ctx) {
     else {
       m.rest = false; m.still = 0;
       if (a.state === 'held') a.position.lerp(p.copy(ctx.anchors.handL).lerp(ctx.anchors.handR, 0.5), 1 - Math.exp(-16 * dt));
-      else if (a.auto !== undefined) brushAlone(a, dt);
     }
     m.eaten += (a.eaten - m.eaten) * (1 - Math.exp(-9 * dt));
     mesh.geometry.userData.eat?.(a.kind === 'apple' ? a.eaten : m.eaten);
@@ -371,22 +363,14 @@ export function createProps(ctx) {
     if (pos.y < GONE_Y || m.age > 60) a.remove();
   }
 
-  function brushAlone(a, dt) {
-    a.auto += dt; const t = a.auto;
-    ctx.joints.head.localToWorld(p.set(0.42 * Math.sin(t * 4), 0.75 - 0.12 * t, 0.62));
-    const moved = a.position.distanceTo(p); a.position.copy(p); props.stroked(p);
-    ctx.brain.stroke('brush', 'head', Math.min(0.2, moved));
-    if (t > 2.6) a.remove();
-  }
-
   // ---- effects on events ----
   const spot = (zone) => { // the stroked place, or a sensible one
     if (ctx.time - touched < 0.5) return p.copy(strokePoint);
-    return zone === 'body' ? ctx.joints.pelvis.localToWorld(p.set(0.2, 0.75, 0.55)) : ctx.joints.head.localToWorld(p.set(0.25, 0.85, 0.5));
+    return zone === 'body' ? ctx.joints.pelvis.localToWorld(p.set(0.2, 0.75, 0.55)) : ctx.joints.head.localToWorld(p.set(0.42, 0.6, 0.62));
   };
   const near = (from, x, y, z) => w.set(x * pm(), y * pm(), z).add(from);
-  const heart = (from, up) => fx.emit(HEART, near(from, 0.22, 0.1, 0.03), v.set(0.12 * pm(), up * (0.8 + 0.4 * rnd()), 0.08),
-    0.055 + 0.035 * rnd(), 1.5 + 0.5 * rnd(), rnd() < 0.5 ? 0xff5a6e : 0xff8a94, 0, 0, 0.3 * pm(), 0.25);
+  const heart = (from, up, wide = 0.2) => fx.emit(HEART, near(from, wide, 0.1, 0.03), v.set(0.12 * pm(), up * (0.8 + 0.4 * rnd()), 0.08),
+    0.085 + 0.04 * rnd(), 1.5 + 0.5 * rnd(), rnd() < 0.5 ? 0xff5a6e : 0xff8a94, 0, 0, 0.3 * pm(), 0.25);
   function snore(dt) {
     if (ctx.pose.sleep < 0.85) { zed = 0.6; return; }
     if ((zed -= dt) > 0) return;
@@ -400,8 +384,8 @@ export function createProps(ctx) {
       for (let i = 0; i < 8; i++) fx.emit(CRUMB, near(ctx.anchors.mouth, 0.06, 0.03, 0.04), v.set(0.5 * pm(), 0.5 + 0.5 * rnd(), 0.35 + 0.4 * rnd()),
         0.010 + 0.012 * rnd(), 0.9, CRUMBS[item.kind][i % 3], 4, 5 * pm());
     });
-    brain.on('ate', () => { ctx.joints.head.localToWorld(p.set(0, 0.98, 0.25)); for (let i = 0; i < 6; i++) heart(p, 0.5); });
-    brain.on('pet', (zone) => { spot(zone); p.y += 0.12; for (let i = 0; i < 2; i++) heart(p, 0.4); });
+    brain.on('ate', () => { ctx.joints.head.localToWorld(p.set(0, 0.5, 0.72)); for (let i = 0; i < 6; i++) heart(p, 0.34, 0.6); });
+    brain.on('pet', (zone) => { spot(zone); p.y += 0.12; for (let i = 0; i < 2; i++) heart(p, 0.28); });
     brain.on('brush', (zone) => {
       spot(zone);
       for (let i = 0; i < 4; i++) fx.emit(STAR, near(p, 0.2, 0.18, 0.1), v.set(0.1 * pm(), 0.15 * rnd(), 0.05), 0.05 + 0.05 * rnd(), 0.7 + 0.5 * rnd(), 0xfff2c0, 0, pm());

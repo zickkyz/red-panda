@@ -16,7 +16,7 @@ const FLICK_EVERY = 13, FLICK_TIME = 1.5;
 const WAG = 5.4;                     // rad/s, always the same; `wag` only changes how far it swings, so nothing jumps
 // Where the tail lies asleep, pelvis space: over the branch beside the hip, then along the feet, under the chin.
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
-const SLEEP_CURVE = [JOINTS.tail, V(0.42, 0.24, -0.74), V(0.86, 0.3, -0.42), V(0.99, 0.36, 0.08), V(0.98, 0.22, 0.63), V(0.68, 0.03, 1.04), V(0.14, -0.05, 1.13), V(-0.38, -0.05, 1.04)];
+const SLEEP_CURVE = [JOINTS.tail, V(0.42, 0.24, -0.74), V(0.88, 0.3, -0.42), V(1.03, 0.36, 0.08), V(1.01, 0.22, 0.64), V(0.68, 0.03, 1.04), V(0.14, -0.05, 1.13), V(-0.38, -0.05, 1.04)];
 
 const smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
 const hash = (x, y) => { const s = Math.sin(x * 127.1 + y * 311.7) * 43758.5453; return s - Math.floor(s); };
@@ -64,7 +64,7 @@ export function createTail(ctx) {
     const s = (S[i] + S[i - 1]) / 2; sleepCurve.getTangentAt(s, p);
     let a = Math.atan2(p.z, p.x); if (a < -2) a += 2 * Math.PI;
     az[i] = a; el[i] = Math.asin(p.y);
-    const o = smooth((s - 0.06) / 0.3); azOut[i] = a + (-0.12 - a) * o; elOut[i] = el[i] + (0.34 - 0.3 * s - el[i]) * o;
+    const o = smooth((s - 0.06) / 0.3); azOut[i] = a + (-0.12 - a) * o; elOut[i] = el[i] + (0.5 - 0.3 * s - el[i]) * o;
   }
 
   const pos = new Float32Array(count * 3), nor = new Float32Array(count * 3), comb = new Float32Array(count * 3);
@@ -72,7 +72,7 @@ export function createTail(ctx) {
   const cosA = new Float32Array(SIDES), sinA = new Float32Array(SIDES);
   const flat = new Float32Array(count), swirl = new Float32Array(count); // fur lean: towards the skin, and sideways
   const rust = new THREE.Color(COLORS.rust), ochre = new THREE.Color(COLORS.ochre), dark = new THREE.Color(COLORS.rustDark);
-  const tip = dark.clone().lerp(new THREE.Color(COLORS.dark), 0.5), c = new THREE.Color(), dust = new THREE.Color();
+  const tip = dark.clone().lerp(new THREE.Color(COLORS.dark), 0.5), c = new THREE.Color(), dust = new THREE.Color().setRGB(0.17, 0.085, 0.055), dull = new THREE.Color();
   for (let j = 0; j < SIDES; j++) { cosA[j] = Math.cos(j / SIDES * 2 * Math.PI); sinA[j] = Math.sin(j / SIDES * 2 * Math.PI); }
   for (let i = 0; i < rows; i++) for (let j = 0; j < SIDES; j++) {
     const k = i * SIDES + j, s = S[i];
@@ -86,9 +86,10 @@ export function createTail(ctx) {
     c.toArray(col, k * 3);
     const tuft = noise(j / SIDES * 8, s * 16 + 5, 8);
     len[k] = full[k] = F[i] * (0.8 + 0.14 * tuft + 0.06 * fine);
-    // dust, like on the body: patchy grey-brown
-    const grey = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b, patch = Math.min(0.85, Math.max(0.15, 0.5 + 0.35 * wide + 0.3 * fine));
-    c.lerp(dust.setRGB(grey, grey * 0.94, grey * 0.85), 0.35).lerp(dust.set(0x8f7f6a), 0.62 * patch).toArray(dusty, k * 3);
+    // dust: the same colours as on the head (createDirt in head.js), duller with smudges
+    const grey = 0.3 * c.r + 0.6 * c.g + 0.1 * c.b;
+    c.lerp(dull.setScalar(grey), 0.38).multiplyScalar(0.74).add(dull.copy(dust).multiplyScalar(0.12));
+    c.lerp(dust, 0.62 * smooth((0.6 * wide + 0.5 * tuft + 0.25 * fine - 0.05) / 0.4)).toArray(dusty, k * 3);
     flat[k] = -0.17 + 0.08 * fine; swirl[k] = 0.14 * wide + 0.1 * tuft;
     if (i < RINGS) {
       const n = i * SIDES + (j + 1) % SIDES;
@@ -119,7 +120,7 @@ export function createTail(ctx) {
       const dot = (wx * tx + wy * ty + wz * tz) * (1 - co) / (angle * angle), step = (S[i] - S[i - 1]) * length * size2;
       let dx = tx * co + (wy * tz - wz * ty) * si + wx * dot, dy = ty * co + (wz * tx - wx * tz) * si + wy * dot, dz = tz * co + (wx * ty - wy * tx) * si + wz * dot;
       if (lift > 0) {
-        const k = smooth(round * 1.7 - 0.7 * (1 - s)), A = azOut[i] + (az[i] - azOut[i]) * k;
+        const k = smooth(round * 1.25 - 0.25 * (1 - s)), A = azOut[i] + (az[i] - azOut[i]) * k;
         const E = elOut[i] + (el[i] - elOut[i]) * k + 0.3 * Math.sin(Math.PI * k) * smooth((s - 0.1) / 0.25) * (1 - s), ce = Math.cos(E);
         dx += (Math.cos(A) * ce - dx) * lift; dy += (Math.sin(E) - dy) * lift; dz += (Math.sin(A) * ce - dz) * lift;
         const l = 1 / Math.hypot(dx, dy, dz); dx *= l; dy *= l; dz *= l;
@@ -191,7 +192,7 @@ export function createTail(ctx) {
   return {
     update({ time, dt, pose: want, joints }) {
       // Follows the body into sleep with some weight: slow start, slow end.
-      speed += ((curl(want) - asleep) * 5 - 4.2 * speed) * dt; asleep = Math.min(1, Math.max(0, asleep + speed * dt));
+      speed += ((curl(want) - asleep) * 3.4 - 3.5 * speed) * dt; asleep = Math.min(1, Math.max(0, asleep + speed * dt));
       if (want.sleep < 1e-3 && asleep < 1e-3) asleep = speed = 0;
       pose(time, asleep, want.wag, asleep > 0 ? bodyBreath(time, want) : 0);
       for (let i = 0; i < live.length; i++) live[i].needsUpdate = true;
