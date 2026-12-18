@@ -43,9 +43,12 @@ export function createView(ctx) {
   const keep = [[0, JOINTS.chest.y + JOINTS.head.y + HEAD.center.y + 0.22, 0.1, 0.78], [0, 0.6, 0, 0.75], [0, 0, 0.6, 0.6],
     ...TAIL_CURVE.map((p) => [p.x, p.y, p.z, 0.44])];
   const home = new THREE.Vector3(2.3, 1.05, 6).normalize(), sph = new THREE.Spherical(), v = new THREE.Vector3();
+  const inset = { top: 0, right: 0, bottom: 0, left: 0 }, calm = !frozen && matchMedia('(prefers-reduced-motion: reduce)').matches;
   const right = new THREE.Vector3(), up = new THREE.Vector3(), Y = new THREE.Vector3(0, 1, 0);
-  function fitDistance(aspect) {
-    const ty = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)), tx = ty * aspect;
+  // Distance at which everything fits the part of the window the interface leaves free.
+  function fitDistance(width, height) {
+    const full = Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const ty = full * (height - inset.top - inset.bottom) / height, tx = full * (width - inset.left - inset.right) / height;
     const cy = Math.hypot(1, ty), cx = Math.hypot(1, tx);
     right.crossVectors(Y, home).normalize(); up.crossVectors(home, right);
     let d = 0;
@@ -82,7 +85,7 @@ export function createView(ctx) {
 
   return {
     update() {
-      if (fixedCam || touched) return;
+      if (fixedCam || touched || calm) return;
       // gentle idle sway until the viewer takes over
       sph.setFromVector3(home);
       sph.theta += 0.07 * Math.sin(ctx.time * 0.22); sph.phi += 0.02 * Math.sin(ctx.time * 0.17);
@@ -98,10 +101,15 @@ export function createView(ctx) {
       composer.setPixelRatio(ratio * levels[level][0]); composer.setSize(width, height);
       finish.uniforms.uAspect.value = width / height;
       if (fixedCam) { controls.minDistance = 0.5; controls.maxDistance = 30; return; }
-      const next = fitDistance(width / height);
+      // ui.js sets ctx.uiInsets (px): centre the picture in the free part, without changing the perspective
+      for (const k in inset) inset[k] = Math.min(ctx.uiInsets?.[k] ?? 0, (k === 'top' || k === 'bottom' ? height : width) * 0.4);
+      const dx = (inset.right - inset.left) / 2, dy = (inset.bottom - inset.top) / 2;
+      if (dx || dy) camera.setViewOffset(width, height, dx, dy, width, height); else if (camera.view) camera.clearViewOffset();
+      const next = fitDistance(width, height);
       // keep the viewer's own zoom when the window changes
       const d = fit ? camera.position.distanceTo(controls.target) * next / fit : next;
       fit = next; controls.minDistance = 3.7; controls.maxDistance = Math.max(next * 1.35, 10);
+      camera.far = Math.max(80, controls.maxDistance + 50); camera.updateProjectionMatrix();
       camera.position.sub(controls.target).setLength(d).add(controls.target);
     },
   };
