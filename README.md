@@ -3,6 +3,7 @@
 A red panda you look after in the browser (Three.js, no install). Needs Node.
 
     node tools/serve.mjs        then open http://localhost:5173
+    node tools/serve.mjs 5173 lan   also lets a phone on the same Wi-Fi open it (prints the address)
 
 Tap or drag food, toys and the brush; stroke the panda; switch the light off for sleep. The save lives in this browser.
 
