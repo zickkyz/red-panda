@@ -43,19 +43,20 @@ export function createFur(ctx, geometry, { shells = 20, density = 42 } = {}) {
   g.instanceCount = shells;
 
   const uShells = { value: shells };
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 1 });
+  const mat = new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: 1 });
   mat.alphaToCoverage = true; // soft strand edges, using the composer's MSAA
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
-      uShells, uStrands: { value: getStrands() }, uScale: { value: density * 2.3 / CELLS }, uTime: ctx.uniforms.uTime,
+      uShells, uStrands: { value: getStrands() }, uScale: { value: density * 1.9 / CELLS }, uTime: ctx.uniforms.uTime,
     });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec3 rest, furComb; attribute float furLength;
+        attribute vec3 rest, furComb, color; attribute float furLength;
         uniform float uShells, uTime;
-        varying vec3 vRest; varying float vShell, vLen;`)
+        varying vec3 vRest; varying float vShell;
+        centroid varying vec3 vFur; centroid varying float vLen; // centroid: no wild colours on edge-on triangles under MSAA`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vRest = rest; vLen = furLength;
+        vRest = rest; vLen = furLength; vFur = color;
         vShell = float(gl_InstanceID) / max(uShells - 1., 1.);
         // lean: combing, gravity, loose tufts and a breath of wind; it grows towards the tip
         vec3 lean = furComb + vec3(0., -.3, 0.)
@@ -66,13 +67,15 @@ export function createFur(ctx, geometry, { shells = 20, density = 42 } = {}) {
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
         uniform sampler3D uStrands; uniform float uScale;
-        varying vec3 vRest; varying float vShell, vLen;`)
+        varying vec3 vRest; varying float vShell;
+        centroid varying vec3 vFur; centroid varying float vLen; // centroid: no wild colours on edge-on triangles under MSAA`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+        diffuseColor.rgb *= vFur;
         float furry = smoothstep(.002, .02, vLen), furTip = 1.;
         {
           // slight waviness: strands drift sideways towards the tip and gather into tufts
           vec3 wave = sin(vRest.yzx * 31. + 1.7 * sin(vRest.zxy * 19.));
-          vec2 strand = texture(uStrands, vRest * uScale + wave * vShell * .012).rg;
+          vec2 strand = texture(uStrands, vRest * uScale + wave * vShell * .012, -.8).rg;
           float tuft = .5 + .5 * wave.x * wave.y;
           if (vShell > 0.) {
             if (vLen < .002) discard;
@@ -83,13 +86,15 @@ export function createFur(ctx, geometry, { shells = 20, density = 42 } = {}) {
           furTip = mix(1., vShell, furry);
           vec3 c = diffuseColor.rgb;
           float grey = dot(c, vec3(.3, .6, .1));
-          c *= mix(1., mix(.80, 1.18, strand.g), furry);                        // each strand its own tone
+          c *= mix(1., mix(.74, 1.22, strand.g), furry);                        // each strand its own tone
           c *= mix(vec3(.50, .44, .42), vec3(1.14, 1.12, 1.08), pow(furTip, .7)); // deep roots, light tips
           c += furry * furTip * .020 * (1. - smoothstep(.0, .12, grey)) * vec3(1., .72, .56); // dark fur keeps form
           diffuseColor.rgb = c;
         }`)
       .replace('#include <opaque_fragment>', `
         {
+          // no specular: fur is matte, and grazing shells would sparkle
+          outgoingLight = min(totalDiffuse, diffuseColor.rgb * 4.);
           // light scattered through the tips: a soft warm rim, strongest towards the back light
           vec3 V = normalize(vViewPosition);
           float f = pow(1. - clamp(dot(normal, V), 0., 1.), 2.6) * furry * furTip;
