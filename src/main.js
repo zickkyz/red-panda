@@ -1,13 +1,13 @@
 // LEAD-OWNED entry. URL switches for testing:
 //   ?t=4.5        simulate to 4.5 s, then freeze (repeatable screenshots)
-//   ?only=body    show only these parts: body,wings,appendages,environment
-//   ?cam=x,y,z    camera position, looking at the origin (applied after view is created)
+//   ?only=head    build only these parts: head,body,tail,environment (keep environment for light)
+//   ?cam=x,y,z    camera position, looking at VIEW_TARGET (applied right after createView)
 import * as THREE from 'three';
-import { FIXED_DT } from './shared/constants.js';
-import { rootPose } from './shared/motion.js';
+import { FIXED_DT, JOINTS, VIEW_TARGET } from './shared/constants.js';
+import { poseJoints } from './shared/life.js';
+import { createHead } from './parts/head.js';
 import { createBody } from './parts/body.js';
-import { createWings } from './parts/wings.js';
-import { createAppendages } from './parts/appendages.js';
+import { createTail } from './parts/tail.js';
 import { createEnvironment } from './parts/environment.js';
 import { createView } from './parts/view.js';
 
@@ -17,27 +17,28 @@ const freezeAt = q.has('t') ? Number(q.get('t')) : null;
 
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: freezeAt !== null });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 80);
-const rig = new THREE.Group(); // the animal: body, wings and appendages live here
-scene.add(rig);
+const camera = new THREE.PerspectiveCamera(34, 1, 0.1, 80);
 
-// Passed to every create*() and update(). uniforms.uTime is shared by reference.
-const ctx = { renderer, scene, camera, rig, uniforms: { uTime: { value: 0 } }, time: 0, dt: FIXED_DT };
+const joints = { root: new THREE.Group() };
+for (const [name, parent] of [['pelvis', 'root'], ['chest', 'pelvis'], ['head', 'chest'], ['tail', 'pelvis']]) {
+  joints[name] = new THREE.Group(); joints[name].name = name;
+  joints[name].position.copy(JOINTS[name]); joints[parent].add(joints[name]);
+}
+scene.add(joints.root);
+
+// Passed to every create*() and update().
+const ctx = { renderer, scene, camera, joints, uniforms: { uTime: { value: 0 } }, time: 0, dt: FIXED_DT };
 
 const parts = [];
-for (const [name, create, parent] of [
-  ['environment', createEnvironment, scene], ['body', createBody, rig],
-  ['wings', createWings, rig], ['appendages', createAppendages, rig],
-]) {
-  if (only && !only.includes(name)) continue;
-  const part = create(ctx);
-  parent.add(part.object); parts.push(part);
+for (const [name, create] of Object.entries({ environment: createEnvironment, body: createBody, head: createHead, tail: createTail })) {
+  if (!only || only.includes(name)) parts.push(create(ctx));
 }
 const view = createView(ctx);
-if (q.has('cam')) { camera.position.set(...q.get('cam').split(',').map(Number)); camera.lookAt(0, 0, 0); }
+if (q.has('cam')) { camera.position.set(...q.get('cam').split(',').map(Number)); camera.lookAt(VIEW_TARGET); }
 
 function resize() {
   const ratio = Math.min(devicePixelRatio, 1.75);
@@ -49,7 +50,7 @@ addEventListener('resize', resize); resize();
 
 function step() {
   ctx.time += FIXED_DT; ctx.uniforms.uTime.value = ctx.time;
-  rootPose(rig, ctx.time); rig.updateMatrixWorld(true);
+  poseJoints(joints, ctx.time); joints.root.updateMatrixWorld(true);
   for (const p of parts) p.update(ctx);
   view.update(ctx);
 }

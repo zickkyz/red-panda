@@ -1,1 +1,1 @@
-{ "name": "jelly-manta", "private": true, "type": "module", "scripts": { "start": "node tools/serve.mjs" } }
+{ "name": "red-panda", "private": true, "type": "module", "scripts": { "start": "node tools/serve.mjs" } }

@@ -1,16 +1,24 @@
-// OWNER: builder-1. Placeholder.
+// OWNER: builder-2. Placeholder.
 import * as THREE from 'three';
-import { COLORS, ORDER, SEAM_U } from '../shared/constants.js';
-import { surfacePatch } from '../shared/patch.js';
-import { createJellyMaterial } from '../shared/jelly.js';
+import { COLORS, TORSO, SHOULDER, FRONT_PAW, HIND_FOOT, NECK_RADIUS } from '../shared/constants.js';
+import { sdEllipsoid, sdCapsule, sdfBlob, smin, paintFur } from '../shared/geo.js';
+import { createFur } from '../shared/fur.js';
 
 export function createBody(ctx) {
-  const object = new THREE.Group();
-  for (const side of [1, -1]) {
-    const m = new THREE.Mesh(surfacePatch(-SEAM_U, SEAM_U, side, 48), createJellyMaterial(ctx));
-    m.renderOrder = ORDER.shellFront; m.frustumCulled = false; object.add(m);
+  const rust = new THREE.Color(COLORS.rust), dark = new THREE.Color(COLORS.dark);
+  const a = new THREE.Vector3(0, 0.8, 0), b = new THREE.Vector3(0, 1.2, 0.06);
+  const torso = sdfBlob((p) => smin(sdEllipsoid(p, TORSO.center, TORSO.radii), sdCapsule(p, a, b, NECK_RADIUS), 0.2), TORSO.center);
+  paintFur(torso, (p, n, c) => { c.copy(n.z > 0.45 ? dark : rust); return 0.08; });
+  ctx.joints.pelvis.add(createFur(ctx, torso));
+  const limb = (from, to, r0, r1) => {
+    const g = sdfBlob((p) => sdCapsule(p, from, to, r0, r1), from.clone().lerp(to, 0.5), { detail: 16 });
+    paintFur(g, (p, n, c) => { c.copy(dark); return 0.05; });
+    ctx.joints.pelvis.add(createFur(ctx, g));
+  };
+  const mir = (v, s) => new THREE.Vector3(v.x * s, v.y, v.z);
+  for (const s of [1, -1]) {
+    limb(mir(SHOULDER, s), mir(FRONT_PAW, s).add(new THREE.Vector3(0, 0.1, 0)), 0.17, 0.13);
+    limb(new THREE.Vector3(0.36 * s, 0.26, 0.1), mir(HIND_FOOT, s), 0.28, 0.15);
   }
-  const core = new THREE.Mesh(new THREE.SphereGeometry(0.16, 24, 16), new THREE.MeshBasicMaterial({ color: COLORS.core }));
-  core.renderOrder = ORDER.core; core.position.z = 0.3; object.add(core);
-  return { object, update() {} };
+  return { update() {} };
 }

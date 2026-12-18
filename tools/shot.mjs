@@ -1,4 +1,4 @@
-// node tools/shot.mjs out.png "t=4&cam=0,6,0.1" [WIDTHxHEIGHT]
+// node tools/shot.mjs out.png "t=4&cam=0,1,6" [WIDTHxHEIGHT]
 // Renders the page in headless Chrome (own port and profile, safe to run in parallel).
 // Prints page errors and exits 1 if there are any.
 import { spawn } from 'node:child_process';
@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { serve } from './serve.mjs';
 const [out = 'shot.png', query = 't=4', size = '1280x720'] = process.argv.slice(2);
 const chrome = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const server = await serve(), profile = await mkdtemp(join(tmpdir(), 'manta-')), file = resolve(out), began = Date.now();
+const server = await serve(), profile = await mkdtemp(join(tmpdir(), 'panda-')), file = resolve(out), began = Date.now();
 let log = '';
 const p = spawn(chrome, ['--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--hide-scrollbars',
   '--no-first-run', '--enable-logging=stderr', '--virtual-time-budget=4000', `--user-data-dir=${profile}`,
