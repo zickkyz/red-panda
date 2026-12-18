@@ -126,7 +126,7 @@ export function createUI(ctx) {
   brain.on('refuse', () => tell('อิ่มแปล้แล้ว กินไม่ไหวจ้า', { seconds: 4 }));
 
   // --- buttons ---
-  let brushing = 0;
+  let brushing = 0, drawnAt = ctx.time; // seconds of brushing left; ctx.time at the last render
   const spot = new Vector3();
   function ready(kind) {
     if (!brain.lights) { tell('น้องหลับอยู่ อยากปลุกไหม', { button: 'เปิดไฟ', run: () => light(true) }); return false; }
@@ -199,6 +199,7 @@ export function createUI(ctx) {
 
   return { // once per displayed frame
     render() {
+      const passed = Math.min(ctx.time - drawnAt, 0.1); drawnAt = ctx.time; // scene time: the same at any frame rate
       for (const m of meters) {
         const value = Math.round(state.stats[m.key]), low = value < LOW;
         if (value === m.value) continue;
@@ -214,7 +215,7 @@ export function createUI(ctx) {
         for (const b of tools) b.setAttribute('aria-disabled', !lit);
         if (!lit) brushing = 0; show();
       }
-      if (brushing > 0) { brushing -= 0.016; brain.stroke('brush', 'body', 0.016); }
+      if (brushing > 0 && passed > 0) { const part = Math.min(passed, brushing); brushing -= part; brain.stroke('brush', 'body', part); }
       if (!state.live) return;
       if (state.away !== away) welcome();
       if (state.nightId !== night) {
