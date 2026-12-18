@@ -141,37 +141,50 @@ function leafGeometry() {
 function leafMaterial(ctx, sway) {
   const m = new THREE.MeshStandardMaterial({ side: THREE.DoubleSide, roughness: 0.55 });
   m.onBeforeCompile = (s) => {
-    s.uniforms.uTime = ctx.uniforms.uTime;
+    s.uniforms.uTime = ctx.uniforms.uTime; s.uniforms.uNight = ctx.uniforms.uNight;
     s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uTime; varying vec2 vLeaf;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         vLeaf = vec2(uv.x * 2. - 1., uv.y);
         ${sway ? 'transformed.y += position.z * position.z * .09 * sin(uTime * 1.4 + instanceMatrix[3].x * 5. + instanceMatrix[3].y * 3.);' : ''}`);
-    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLeaf;')
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec2 vLeaf; uniform float uNight;')
       .replace('#include <color_fragment>', `#include <color_fragment>
         float rib = smoothstep(.10, .0, abs(vLeaf.x)), side = abs(fract((vLeaf.y - abs(vLeaf.x) * .16) * 8.) - .5);
         diffuseColor.rgb *= .86 + .35 * rib + .16 * smoothstep(.12, .0, side);`)
       .replace('#include <opaque_fragment>', `
         vec3 back = normalize((viewMatrix * vec4(-.45, .6, -.75, 0.)).xyz);
-        outgoingLight += diffuseColor.rgb * vec3(1.1, 1.15, .5) * (.12 + .8 * max(dot(-normal, back), 0.)); // light through the leaf
+        outgoingLight += diffuseColor.rgb * vec3(1.1, 1.15, .5) * (.12 + .8 * max(dot(-normal, back), 0.)) * mix(1., .10, uNight); // light through the leaf
         #include <opaque_fragment>`);
   };
   return m;
 }
 
 export function createEnvironment(ctx) {
-  const { scene, renderer } = ctx;
+  const { scene, renderer } = ctx, uNight = ctx.uniforms.uNight ??= { value: 0 };
 
   // forest and light
   const forest = paintForest(renderer), pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromEquirectangular(forest).texture; scene.environmentIntensity = 0.9; pmrem.dispose();
   scene.background = new THREE.Color(0x46582c);
   const dome = new THREE.Mesh(new THREE.SphereGeometry(40, 48, 32), new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, uniforms: { map: { value: forest } },
+    side: THREE.BackSide, depthWrite: false, uniforms: { map: { value: forest }, uNight, uTime: ctx.uniforms.uTime },
     vertexShader: 'varying vec3 vDir; void main() { vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `uniform sampler2D map; varying vec3 vDir;
+    fragmentShader: `uniform sampler2D map; uniform float uNight, uTime; varying vec3 vDir; ${NOISE}
       void main() { vec3 d = normalize(vDir);
         vec3 c = textureLod(map, vec2(atan(d.z, d.x) / 6.2831853 + .5, asin(d.y) / 3.14159265 + .5), 0.).rgb;
-        gl_FragColor = vec4(min(c, vec3(1.1)), 1.); }`,
+        c = min(c, vec3(1.1));
+        if (uNight > 0.) {
+          vec3 n = vec3(.006, .012, .026) + dot(c, vec3(.3, .55, .15)) * vec3(.075, .135, .25); // moonlit mist
+          n += vec3(.10, .15, .25) * pow(max(dot(d, normalize(vec3(-.45, .42, -.75))), 0.), 9.);
+          // stars through the gaps in the leaves: one per cell on the six faces of a cube
+          vec3 a = abs(d); float m = max(a.x, max(a.y, a.z));
+          vec2 f = (m == a.x ? d.yz : m == a.y ? d.xz : d.xy) / m * 26. + (m == a.x ? 100. + 60. * step(0., d.x) : m == a.y ? 300. + 60. * step(0., d.y) : 500. + 60. * step(0., d.z));
+          vec3 id = vec3(floor(f), 3.); float h = h3(id);
+          vec2 q = fract(f) - .25 - .5 * vec2(h3(id + 4.), h3(id + 8.));
+          float star = step(.60, h) * smoothstep(.085, .0, length(q)) * (.65 + .35 * sin(uTime * (.6 + h) + h * 90.));
+          n += vec3(.75, .85, 1.) * star * smoothstep(.02, .35, d.y) * smoothstep(.62, .38, n3(d * 5. + 4.)) * (.3 + h3(id + 12.));
+          c = mix(c, n, uNight);
+        }
+        gl_FragColor = vec4(c, 1.); }`,
   }));
   dome.renderOrder = -1; dome.frustumCulled = false;
 
@@ -180,7 +193,18 @@ export function createEnvironment(ctx) {
   Object.assign(sun.shadow.camera, { left: -3.6, right: 3.6, top: 3.2, bottom: -3.2, near: 1, far: 14 });
   const fill = new THREE.DirectionalLight(0xa9cdf0, 0.9); fill.position.set(-5, 2, 3.5);
   const rim = new THREE.DirectionalLight(0xffd890, 2.2); rim.position.set(-3.2, 4.3, -5.4);
-  scene.add(dome, sun, fill, rim, new THREE.HemisphereLight(0xe4f2ea, 0x8f7d58, 1.0));
+  const hemi = new THREE.HemisphereLight(0xe4f2ea, 0x8f7d58, 1.0);
+  scene.add(dome, sun, fill, rim, hemi);
+  // [light, day strength, night strength, night colour]; the rim stays warm, like a lantern in the trees
+  const lamps = [[sun, sun.intensity, 0.62, 0x9dbcff], [fill, fill.intensity, 0.22, 0x6f93dd], [rim, rim.intensity, 1.5, 0xffb061], [hemi, hemi.intensity, 0.20, 0x8fb0ff]]
+    .map(([light, day, night, hex]) => ({ light, day, night, from: light.color.clone(), to: new THREE.Color(hex) }));
+  const skyDay = scene.background.clone(), skyNight = new THREE.Color(0x060b14);
+  let shown = 0;
+  function setNight(n) {
+    if (n === shown) return; shown = n; uNight.value = n;
+    for (const l of lamps) { l.light.intensity = l.day + (l.night - l.day) * n; l.light.color.lerpColors(l.from, l.to, n); }
+    scene.environmentIntensity = 0.9 - 0.78 * n; scene.background.lerpColors(skyDay, skyNight, n);
+  }
 
   // branch and twigs
   const shape = (p, a) => 0.012 * bump(p.x, a) * (Math.abs(p.x) < 1.4 ? 0.6 : 1 + smooth(1.4, 2, Math.abs(p.x)) * (p.x < 0 ? 1.6 : 0));
@@ -249,8 +273,8 @@ export function createEnvironment(ctx) {
   const mg = new THREE.BufferGeometry(); mg.setAttribute('position', new THREE.BufferAttribute(mp, 3)); mg.setAttribute('aSeed', new THREE.BufferAttribute(ms, 1));
   const size = new THREE.Vector2(), motes = new THREE.Points(mg, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: ctx.uniforms.uTime, uHeight: { value: 720 } },
-    vertexShader: `attribute float aSeed; uniform float uTime, uHeight; varying float vGlow;
+    uniforms: { uTime: ctx.uniforms.uTime, uNight, uHeight: { value: 720 } },
+    vertexShader: `attribute float aSeed; uniform float uTime, uHeight, uNight; varying float vGlow;
       void main() {
         vec3 p = position; float s = aSeed * 6.283;
         p.y = mod(p.y + uTime * (.03 + .05 * aSeed), 6.) ;
@@ -258,18 +282,22 @@ export function createEnvironment(ctx) {
         p.x += .35 * sin(uTime * .21 + s * 3.); p.z += .35 * cos(uTime * .17 + s * 5.);
         vec4 v = modelViewMatrix * vec4(p, 1.);
         vGlow = ends * (.35 + .65 * pow(.5 + .5 * sin(uTime * (.5 + aSeed) + s * 7.), 2.)) * smoothstep(1., 2.5, -v.z);
-        gl_PointSize = uHeight * (.010 + .022 * fract(aSeed * 7.3)) * projectionMatrix[1][1] / -v.z;
+        // at night a third of them are fireflies: larger, blinking slowly; the rest fade away
+        float fly = step(fract(aSeed * 13.7), .33), blink = pow(.5 + .5 * sin(uTime * (.7 + .8 * aSeed) + s * 11.), 3.);
+        vGlow = mix(vGlow, ends * fly * blink * 2.6 * smoothstep(1., 2.5, -v.z), uNight);
+        gl_PointSize = uHeight * (.010 + .022 * fract(aSeed * 7.3) + .016 * uNight * fly) * projectionMatrix[1][1] / -v.z;
         gl_Position = projectionMatrix * v;
       }`,
-    fragmentShader: `varying float vGlow; void main() { float d = length(gl_PointCoord - .5) * 2.;
-      gl_FragColor = vec4(vec3(1., .86, .5) * vGlow * (.55 * exp(-d * d * 14.) + .10 * exp(-d * d * 3.)) * smoothstep(1., .6, d), 1.); }`,
+    fragmentShader: `varying float vGlow; uniform float uNight; void main() { float d = length(gl_PointCoord - .5) * 2.;
+      gl_FragColor = vec4(mix(vec3(1., .86, .5), vec3(.85, 1., .32), uNight) * vGlow * (.55 * exp(-d * d * 14.) + .10 * exp(-d * d * 3.)) * smoothstep(1., .6, d), 1.); }`,
   }));
   motes.frustumCulled = false;
   motes.onBeforeRender = (r) => { motes.material.uniforms.uHeight.value = (r.getRenderTarget() ?? r.getDrawingBufferSize(size)).height; motes.material.uniformsNeedUpdate = true; };
   scene.add(motes);
 
   return {
-    update({ time }) {
+    update({ time, pose }) {
+      setNight(pose.night < 0.001 ? 0 : pose.night > 0.999 ? 1 : pose.night);
       for (let i = 0; i < FALL; i++) {
         const f = drop[i], k = (f.phase + time * f.speed) % 1, w = time * f.spin + i * 2;
         o.position.set(f.x + 0.35 * Math.sin(w), 4.2 - 8 * k, f.z + 0.25 * Math.cos(w * 0.8));

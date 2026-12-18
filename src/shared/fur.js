@@ -42,12 +42,12 @@ export function createFur(ctx, geometry, { shells = 20, density = 42 } = {}) {
   if (!g.attributes.furComb) g.setAttribute('furComb', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
   g.instanceCount = shells;
 
-  const uShells = { value: shells };
+  const uShells = { value: shells }, uNight = ctx.uniforms.uNight ??= { value: 0 }; // environment.js moves uNight
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, envMapIntensity: 1 });
   mat.alphaToCoverage = true; // soft strand edges, using the composer's MSAA
   mat.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, {
-      uShells, uStrands: { value: getStrands() }, uScale: { value: density * 1.9 / CELLS }, uTime: ctx.uniforms.uTime,
+      uShells, uStrands: { value: getStrands() }, uScale: { value: density * 1.9 / CELLS }, uTime: ctx.uniforms.uTime, uNight,
     });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
@@ -66,7 +66,7 @@ export function createFur(ctx, geometry, { shells = 20, density = 42 } = {}) {
         transformed += furLength * vShell * (normal * (1. - .22 * dot(lean, lean) * vShell) + lean * (.35 + .65 * vShell));`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform sampler3D uStrands; uniform float uScale;
+        uniform sampler3D uStrands; uniform float uScale, uNight;
         varying vec3 vRest; varying float vShell;
         centroid varying vec3 vFur; centroid varying float vLen; // centroid: no wild colours on edge-on triangles under MSAA`)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -100,9 +100,9 @@ export function createFur(ctx, geometry, { shells = 20, density = 42 } = {}) {
           float f = pow(1. - clamp(dot(normal, V), 0., 1.), 2.6) * furry * furTip;
           vec3 back = normalize((viewMatrix * vec4(-.45, .6, -.75, 0.)).xyz);
           float b = .25 + .75 * smoothstep(-.5, .9, dot(normal, back));
-          outgoingLight += f * b * (diffuseColor.rgb * 1.5 + .06) * vec3(1.15, 1., .82);
+          outgoingLight += f * b * (diffuseColor.rgb * 1.5 + .06) * mix(vec3(1.15, 1., .82), vec3(.80, .56, .34), uNight);
           // unlit fur: bounce inside the coat keeps rust orange instead of deep red
-          outgoingLight += diffuseColor.rgb * vec3(.10, .115, .10) * furry;
+          outgoingLight += diffuseColor.rgb * mix(vec3(.10, .115, .10), vec3(.030, .032, .045), uNight) * furry;
         }
         #include <opaque_fragment>`);
   };

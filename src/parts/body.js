@@ -11,7 +11,7 @@ import { bodyBreath, curl } from '../shared/posture.js';
 
 const V = (x, y, z) => new THREE.Vector3(x, y, z);
 const sstep = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
-const CELL = 0.0165;
+const CELL = 0.0176;
 
 // ---- shape (pelvis space; limbs are modelled on +X and mirrored) ----
 const branchDist = (p) => Math.hypot(p.y - BRANCH.center.y, p.z - BRANCH.center.z) - BRANCH.radius;
@@ -21,7 +21,7 @@ const onBranch = (x, th, h) => V(x, BRANCH.center.y + Math.cos(th) * (BRANCH.rad
 const BELLY = [V(0, 0.42, 0), V(0.54, 0.47, 0.475)], RIBS = [V(0, 0.84, 0.01), V(0.43, 0.42, 0.37)];
 const NECK = [V(0, 0.85, 0.02), V(0, JOINTS.chest.y + JOINTS.head.y - 0.06, 0.07)];
 const RUMP = [V(0, 0.25, -0.26), V(0.05, 0.22, -0.42)];
-const ELBOW = V(0.41, 0.57, 0.31), WRIST = V(FRONT_PAW.x + 0.03, 0.13, 0.425);
+const ELBOW = V(0.41, 0.57, 0.31), UPPER = SHOULDER.clone().lerp(ELBOW, 0.36), WRIST = V(FRONT_PAW.x + 0.03, 0.13, 0.425);
 const HIP = V(0.33, 0.25, 0.08), KNEE = V(0.44, 0.18, 0.4), ANKLE = V(HIND_FOOT.x, -0.01, 0.56);
 const FOOT = V(HIND_FOOT.x, HIND_FOOT.y + 0.01, HIND_FOOT.z - 0.03), FOOT_R = V(0.145, 0.175, 0.085);
 
@@ -39,7 +39,7 @@ const sdTorso = (p) => smin(
   smin(smin(sdEllipsoid(p, ...BELLY), sdEllipsoid(p, ...RIBS), 0.28), sdCapsule(p, ...NECK, NECK_RADIUS, NECK_RADIUS - 0.04), 0.16),
   sdCapsule(p, ...RUMP, 0.2, 0.15), 0.14);
 const sdArm = (p) => { // p.x >= 0
-  let d = smin(sdCapsule(p, SHOULDER, ELBOW, 0.165, 0.125), sdCapsule(p, ELBOW, WRIST, 0.125, 0.098), 0.06);
+  let d = smin(Math.min(sdCapsule(p, SHOULDER, UPPER, 0.142, 0.151), sdCapsule(p, UPPER, ELBOW, 0.151, 0.125)), sdCapsule(p, ELBOW, WRIST, 0.125, 0.098), 0.06);
   if (p.y < 0.3) {
     q.set(p.x, Math.hypot(p.y - BRANCH.center.y, p.z - BRANCH.center.z) - BRANCH.radius - 0.066,
       (Math.atan2(p.z - BRANCH.center.z, p.y - BRANCH.center.y) - PAW_TH) * 0.48); // paw, bent round the branch
@@ -59,12 +59,12 @@ const sdLeg = (p) => {
   }
   return d;
 };
-const m = V(0, 0, 0), STUB = SHOULDER.clone().lerp(ELBOW, 0.28);
+const m = V(0, 0, 0);
 function sdBody(p) { // without the arms, but with the swell of the shoulders
   const torso = sdTorso(p); m.set(Math.abs(p.x), p.y, p.z);
   const high = sstep(0.45, 0.95, p.y), back = 1 - sstep(0.05, 0.42, p.z);
   let d = smin(torso, sdLeg(m), 0.05 + 0.17 * back);
-  d = smin(d, sdCapsule(m, SHOULDER, STUB, 0.16, 0.14), 0.03 + 0.2 * high);
+  d = smin(d, sdCapsule(m, SHOULDER, UPPER, 0.165, 0.148), 0.03 + 0.2 * high);
   return Math.max(d, -0.02 - branchDist(p)); // squashed flat where it rests on the branch
 }
 
@@ -150,7 +150,7 @@ function paint(g, isArm) {
     len += (0.02 - len) * Math.max(pawZone, footZone); len += (0.01 - len) * s;
     len *= 1 + 0.18 * big;
     if (p.y > 1.16) len *= 1 - sstep(1.16, 1.34, p.y);                 // hidden inside the head
-    if (!isArm) len *= sstep(-0.012, 0.05, branchDist(p));                        // squashed on the bark
+    len *= isArm ? sstep(0.12, 0.42, alongArm(m)) : sstep(-0.012, 0.05, branchDist(p)); // hidden in the shoulder, or squashed on the bark
 
     // Comb: down and back on the torso, along the limbs towards the paws.
     if (footZone > 0.5) t.set(0, 0.5, 0.5); else if (!isArm && dl < dt) t.set(0, -0.35, 0.9);
@@ -224,7 +224,7 @@ function createArm(side) {
     side, table, hand, W, w1, qP,
     // shoulder: posed shoulder; paw: pose.pawL/R; both: 0..1 how much the two paws work together
     solve(shoulder, paw, both, asleep, yawn, br) {
-      const r = sstep(0, 1, paw.reach) * 0.35 + paw.reach * 0.65;
+      const r = sstep(0, 1, paw.reach);
       s1.copy(shoulder); w1.copy(W); qP.identity();
       if (yawn > 1e-3) { // a stretch: arms out, toes spread forwards
         const y = sstep(0.1, 0.9, yawn) * (1 - r);
@@ -287,7 +287,7 @@ export function createBody(ctx) {
     // Dust: grey-brown patches, thicker low down and on the paws.
     const patch = 0.5 + 0.35 * noise(p.x * 5, p.y * 5, p.z * 5 + 3) + 0.3 * noise(p.x * 14, p.y * 14, p.z * 14), d = Math.min(0.85, Math.max(0.15, patch + 0.35 * sstep(0.5, 0, p.y)));
     const c = q2.fromArray(clean, i * 3), g = 0.3 * c.r + 0.59 * c.g + 0.11 * c.b;
-    c.lerp(a2.setRGB(g, g * 0.94, g * 0.85), 0.35).lerp(a2.set(0x8f7f6a), 0.62 * d).toArray(dusty, i * 3);
+    c.lerp(a2.setRGB(g, g * 0.94, g * 0.85), 0.3).lerp(a2.set(0x8f7f6a), 0.4 * d * d + 0.05).toArray(dusty, i * 3);
     if (i >= nBody) { row[i] = Math.round(alongArm(m) / 3 * (ARM_LEVELS - 1)) * 12; continue; }
     const leg = sstep(-0.06, 0.06, sdTorso(p) - sdLeg(m)) * (1 - sstep(0.5, 0.62, p.y)); // thighs stay put when the spine bends
     row[i] = Math.round((p.y + (0.1 - p.y) * (p.y > 0.1 ? leg : 0) - Y0) / (Y1 - Y0) * (SPINE_LEVELS - 1)) * 12;
