@@ -30,6 +30,22 @@ for (const [name, parent] of [['pelvis', 'root'], ['chest', 'pelvis'], ['head', 
 }
 scene.add(joints.root);
 
+// ?fps=1 prints one FPS line after 2 s warm-up + 5 s of live running (see tools/fps.mjs).
+let fps = null;
+if (q.has('fps')) {
+  let start = 0, from = 0, prev = 0; const times = [];
+  fps = (now) => {
+    start ||= now;
+    if (now - start > 2000) { if (from) times.push(now - prev); else from = now; }
+    prev = now;
+    if (from && now - from > 5000) {
+      times.sort((x, y) => x - y); fps = null;
+      const gl = renderer.getContext(), info = gl.getExtension('WEBGL_debug_renderer_info');
+      console.log(`FPS mean ${(1000 * times.length / (now - from)).toFixed(1)}, p95 frame ${times[Math.floor(times.length * 0.95)].toFixed(1)} ms, canvas ${renderer.domElement.width}x${renderer.domElement.height}, ${gl.getParameter(info.UNMASKED_RENDERER_WEBGL)}`);
+    }
+  };
+}
+
 // Passed to every create*() and update().
 const ctx = { renderer, scene, camera, joints, uniforms: { uTime: { value: 0 } }, time: 0, dt: FIXED_DT };
 
@@ -58,12 +74,16 @@ step();
 
 if (freezeAt !== null) {
   while (ctx.time < freezeAt) step();
-  renderer.setAnimationLoop(() => view.render());
+  // A frozen scene needs only a few frames (controls and composer settle), then it stops.
+  let left = 4;
+  renderer.setAnimationLoop(() => { if (left-- > 0) view.render(); });
+  addEventListener('resize', () => { left = 4; });
 } else {
   let last = performance.now(), debt = 0;
   renderer.setAnimationLoop((now) => {
     debt = Math.min(debt + Math.max(0, now - last) / 1000, 0.1); last = now;
     while (debt >= FIXED_DT) { step(); debt -= FIXED_DT; }
     view.render();
+    if (fps) fps(now);
   });
 }
