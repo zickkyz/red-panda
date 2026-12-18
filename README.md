@@ -1,4 +1,10 @@
-﻿# manta
+# Red panda pet
 
-Swarm project: 1 lead + 4 builders. Task board: AGENTS-BOARD.md
+A red panda you look after in the browser (Three.js, no install). Needs Node.
 
+    node tools/serve.mjs        then open http://localhost:5173
+
+Tap or drag food, toys and the brush; stroke the panda; switch the light off for sleep. The save lives in this browser.
+
+Checks: `node tools/play.mjs` (plays it with touch and mouse), `node tools/test-state.mjs`, `node tools/fps.mjs "do=apple"`,
+`node tools/shot.mjs out.png "t=4&ui=1"`. Test switches are listed at the top of `src/main.js`.
