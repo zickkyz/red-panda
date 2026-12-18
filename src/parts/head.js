@@ -58,7 +58,7 @@ function paintHead(g, C) {
     // Tear band: from the eye down and out to the jaw.
     const k = Math.min(1, Math.max(0, (0.44 - p.y) / 0.46)), bandX = 0.275 + 0.085 * k + 0.05 * k * k;
     const band = smooth(0.030, -0.030, Math.abs(ax - bandX) - (0.055 + 0.045 * k) + 0.018 * w) * smooth(0.50, 0.42, p.y) * front;
-    c.lerp(tmp.copy(C.rustDark).lerp(C.rust, 0.35), band * 0.95);
+    c.lerp(tmp.copy(C.rustDark).lerp(C.dark, 0.25), band * 0.95);
     c.lerp(C.dark, 0.85 * smooth(0.145, 0.112, dEye + 0.006 * w));   // eye rim
     c.lerp(C.dark, 0.7 * smooth(0.085, 0.06, dNose));               // skin round the nose
     const dMouth = p.z > 0.5 ? (ax < MOUTH_W ? Math.abs(p.y - mouthY(ax)) : 1) : 1;
@@ -117,7 +117,7 @@ function earGeometry(C) {
 
 // Half a sphere, pole up, hinged on its x axis: turning it closes it over the eye.
 function lidGeometry(C, upper) {
-  const R = EYE_R + 0.005, g = mergeVertices(new THREE.SphereGeometry(R, 32, 11, 0, Math.PI * 2, 0, Math.PI / 2).deleteAttribute('uv'), 1e-5);
+  const R = EYE_R + (upper ? 0.006 : 0.004), g = mergeVertices(new THREE.SphereGeometry(R, 32, 11, 0, Math.PI * 2, 0, Math.PI / 2).deleteAttribute('uv'), 1e-5);
   if (!upper) g.rotateX(Math.PI);
   return paintFur(g, (p, n, c) => {
     const e = Math.abs(p.y) / R; // 0 at the lid edge
@@ -139,7 +139,7 @@ function wet(mat, strength, extra = '') {
         float key = smoothstep(.945, .975, dot(wr, normalize(vec3(.42, .62, .66))));
         float fill = smoothstep(.975, .99, dot(wr, normalize(vec3(-.55, -.5, .67))));
         vec3 sky = (wr * mat3(viewMatrix)).y * vec3(.10, .12, .13) + vec3(.07, .075, .08);
-        totalEmissiveRadiance += ${strength.toFixed(2)} * (vec3(1.5, 1.42, 1.3) * key + vec3(.16, .17, .18) * fill + max(sky, 0.) * (.25 + 2. * wf));`);
+        totalEmissiveRadiance += ${strength.toFixed(2)} * (vec3(1.5, 1.42, 1.3) * key + vec3(.16, .17, .18) * fill + max(sky, 0.) * (.06 + 2. * wf));`);
   };
   return mat;
 }
@@ -154,7 +154,7 @@ function noseGeometry() {
 }
 
 function mouthGeometry() {
-  const at = (x, y) => V(x, y, frontZ(x, y) + 0.003), lines = [[], [], []];
+  const at = (x, y) => V(x, y, frontZ(x, y) + 0.007), lines = [[], [], []];
   for (let i = 0; i <= 8; i++) lines[0].push(at(0, 0.312 + (mouthY(0) - 0.312) * i / 8));
   for (let i = 0; i <= 14; i++) for (const s of [1, -1]) { const ax = MOUTH_W * i / 14; lines[s > 0 ? 1 : 2].push(at(ax * s, mouthY(ax))); }
   return mergeGeometries(lines.map((l) => new THREE.TubeGeometry(new THREE.CatmullRomCurve3(l), 24, 0.0065, 6)));
@@ -236,8 +236,8 @@ export function createHead(ctx) {
     for (let i = 0; i < 2; i++) {
       const e = eyes[i];
       e.ball.rotation.set(-gy, gx, 0);
-      e.up.rotation.x = -0.82 - 0.5 * gy + relax + b * (1.04 + 0.5 * gy - relax); // edge angle: open .. closed
-      e.low.rotation.x = 0.78 - 0.2 * gy - b * (0.50 - 0.2 * gy);
+      e.up.rotation.x = -0.82 - 0.5 * gy + relax + b * (1.13 + 0.5 * gy - relax); // edge angle: open .. closed
+      e.low.rotation.x = 0.78 - 0.2 * gy - b * (0.52 - 0.2 * gy);
       const { ear, s, seed } = ears[i], w = twitch(t, seed);
       ear.rotation.set(-0.10 + 0.10 * w + 0.04 * drift(t * 0.5, seed), s * (0.28 + 0.45 * w + 0.10 * drift(t * 0.33, seed + 1)), -s * (0.50 + 0.16 * w), 'ZYX');
       whiskers[i].rotation.set(0, s * 0.05 * sn, s * (0.03 * sn + 0.008 * drift(t * 0.8, 17)));
