@@ -390,7 +390,7 @@ export function createProps(ctx) {
   function snore(dt) {
     if (ctx.pose.sleep < 0.85) { zed = 0.6; return; }
     if ((zed -= dt) > 0) return;
-    zed = 1.7; ctx.joints.head.localToWorld(p.set(0.3, 0.75, 0.45));
+    zed = 1.7; ctx.joints.head.localToWorld(p.set(0.72, 0.95, 0.3));
     fx.emit(ZED, p, v.set(0.13, 0.26, 0.02), 0.07 + 0.03 * rnd(), 2.9, 0xe8f0ff, 0, 0, -0.15 + 0.2 * rnd(), 0.12);
   }
   const CRUMBS = { apple: [0xffefc2, 0xffe2a0, 0xd8342a], bamboo: [0x9dbb4e, 0xd5dc96, 0x6b9a34] };
