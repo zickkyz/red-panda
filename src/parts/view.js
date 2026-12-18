@@ -33,6 +33,7 @@ export function createView(ctx) {
 
   // --- camera -------------------------------------------------------------------------------------------------
   const controls = new OrbitControls(camera, renderer.domElement);
+  ctx.controls = controls; // input.js switches them off while petting or dragging
   controls.target.copy(fixedCam ? VIEW_TARGET : new THREE.Vector3(0.42, 0.27, 0));
   controls.enableDamping = true; controls.dampingFactor = 0.06; controls.enablePan = false;
   controls.rotateSpeed = 0.7; controls.zoomSpeed = 0.7;
