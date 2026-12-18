@@ -1,6 +1,10 @@
 # Red panda pet
 
-A red panda you look after in the browser (Three.js, no install). Needs Node.
+A red panda you look after in the browser (Three.js, no install).
+
+Play it: https://zickkyz.github.io/red-panda/
+
+To run it locally you need Node.
 
     node tools/serve.mjs        then open http://localhost:5173
     node tools/serve.mjs 5173 lan   also lets a phone on the same Wi-Fi open it (prints the address)
