@@ -1,6 +1,32 @@
 // OWNER: builder-4. createFur's name, arguments and input attributes are FROZEN; the look inside is yours.
-// Shell fur: one mesh drawn `shells` times, pushed out along the normal, with strands cut by 3D noise.
+// Shell fur: one mesh drawn `shells` times, pushed out along the normal. Strands come from one shared 3D texture
+// holding a height field (R = strand height, G = strand id), sampled at the rest position: one fetch per fragment,
+// tapering tips, and mipmaps that melt strands into soft fluff far away.
 import * as THREE from 'three';
+
+// Cheap quality control: scales the shell count of all fur, 0.4..1. view.js lowers it on slow machines.
+export const furQuality = { value: 1 };
+
+const CELLS = 24, RES = 96;
+let strandTexture;
+function getStrands() {
+  if (strandTexture) return strandTexture;
+  let seed = 1234567;
+  const rnd = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
+  const data = new Uint8Array(RES ** 3 * 2), k = RES / CELLS, R = 1.0 * k, wrap = (i) => (i + RES) % RES;
+  for (let z = 0; z < CELLS; z++) for (let y = 0; y < CELLS; y++) for (let x = 0; x < CELLS; x++) {
+    const cx = (x + rnd()) * k, cy = (y + rnd()) * k, cz = (z + rnd()) * k, h = 255 * (0.5 + 0.5 * rnd()), id = 255 * rnd();
+    for (let c = Math.ceil(cz - R); c <= cz + R; c++) for (let b = Math.ceil(cy - R); b <= cy + R; b++) for (let a = Math.ceil(cx - R); a <= cx + R; a++) {
+      const H = h * (1 - ((a - cx) ** 2 + (b - cy) ** 2 + (c - cz) ** 2) / (R * R)), o = ((wrap(c) * RES + wrap(b)) * RES + wrap(a)) * 2;
+      if (H > data[o]) { data[o] = H; data[o + 1] = id; }
+    }
+  }
+  const t = strandTexture = new THREE.Data3DTexture(data, RES, RES, RES);
+  t.format = THREE.RGFormat; t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter;
+  t.generateMipmaps = true; t.unpackAlignment = 1; t.needsUpdate = true;
+  return t;
+}
 
 // geometry attributes:
 //   position, normal   required. May be rewritten every step (set needsUpdate): they are shared, not copied.
@@ -14,32 +40,76 @@ export function createFur(ctx, geometry, { shells = 20, density = 42 } = {}) {
   for (const k in geometry.attributes) g.setAttribute(k, geometry.attributes[k]);
   if (!g.attributes.rest) g.setAttribute('rest', new THREE.BufferAttribute(geometry.attributes.position.array.slice(), 3));
   if (!g.attributes.furComb) g.setAttribute('furComb', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3), 3));
-  g.setAttribute('aShell', new THREE.InstancedBufferAttribute(Float32Array.from({ length: shells }, (_, i) => i / (shells - 1)), 1));
   g.instanceCount = shells;
 
-  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.85 });
+  const uShells = { value: shells };
+  const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, envMapIntensity: 1 });
+  mat.alphaToCoverage = true; // soft strand edges, using the composer's MSAA
   mat.onBeforeCompile = (s) => {
-    s.uniforms.uDensity = { value: density };
+    Object.assign(s.uniforms, {
+      uShells, uStrands: { value: getStrands() }, uScale: { value: density * 2.3 / CELLS }, uTime: ctx.uniforms.uTime,
+    });
     s.vertexShader = s.vertexShader
       .replace('#include <common>', `#include <common>
-        attribute vec3 rest, furComb; attribute float furLength, aShell;
+        attribute vec3 rest, furComb; attribute float furLength;
+        uniform float uShells, uTime;
         varying vec3 vRest; varying float vShell, vLen;`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
-        vRest = rest; vShell = aShell; vLen = furLength;
-        transformed += (normal + (furComb + vec3(0., -.35, 0.)) * aShell) * furLength * aShell;`);
+        vRest = rest; vLen = furLength;
+        vShell = float(gl_InstanceID) / max(uShells - 1., 1.);
+        // lean: combing, gravity, loose tufts and a breath of wind; it grows towards the tip
+        vec3 lean = furComb + vec3(0., -.3, 0.)
+          + .16 * sin(rest.yzx * 13. + 2.1 * sin(rest.zxy * 7.))
+          + .035 * sin(uTime * vec3(1.3, 1.1, 1.7) + rest.zxy * 4.);
+        lean -= normal * min(dot(lean, normal), 0.);
+        transformed += furLength * vShell * (normal * (1. - .22 * dot(lean, lean) * vShell) + lean * (.35 + .65 * vShell));`);
     s.fragmentShader = s.fragmentShader
       .replace('#include <common>', `#include <common>
-        uniform float uDensity; varying vec3 vRest; varying float vShell, vLen;
-        float furHash(vec3 p) { p = fract(p * .1031); p += dot(p, p.zyx + 31.32); return fract((p.x + p.y) * p.z); }`)
+        uniform sampler3D uStrands; uniform float uScale;
+        varying vec3 vRest; varying float vShell, vLen;`)
       .replace('#include <color_fragment>', `#include <color_fragment>
-        if (vShell > 0.) {
-          vec3 q = vRest * uDensity, c = floor(q);
-          float h = furHash(c), d = length(fract(q) - .5);
-          if (vLen < .002 || vShell > .25 + .75 * h || d > .75 * (1. - .75 * vShell)) discard;
+        float furry = smoothstep(.002, .02, vLen), furTip = 1.;
+        {
+          // slight waviness: strands drift sideways towards the tip and gather into tufts
+          vec3 wave = sin(vRest.yzx * 31. + 1.7 * sin(vRest.zxy * 19.));
+          vec2 strand = texture(uStrands, vRest * uScale + wave * vShell * .012).rg;
+          float tuft = .5 + .5 * wave.x * wave.y;
+          if (vShell > 0.) {
+            if (vLen < .002) discard;
+            float edge = strand.r * mix(.84, 1.08, tuft) - vShell * .93;
+            diffuseColor.a = clamp(edge / max(fwidth(strand.r), .02) + .5, 0., 1.);
+            if (diffuseColor.a < .15) discard;
+          }
+          furTip = mix(1., vShell, furry);
+          vec3 c = diffuseColor.rgb;
+          float grey = dot(c, vec3(.3, .6, .1));
+          c *= mix(1., mix(.80, 1.18, strand.g), furry);                        // each strand its own tone
+          c *= mix(vec3(.50, .44, .42), vec3(1.14, 1.12, 1.08), pow(furTip, .7)); // deep roots, light tips
+          c += furry * furTip * .020 * (1. - smoothstep(.0, .12, grey)) * vec3(1., .72, .56); // dark fur keeps form
+          diffuseColor.rgb = c;
+        }`)
+      .replace('#include <opaque_fragment>', `
+        {
+          // light scattered through the tips: a soft warm rim, strongest towards the back light
+          vec3 V = normalize(vViewPosition);
+          float f = pow(1. - clamp(dot(normal, V), 0., 1.), 2.6) * furry * furTip;
+          vec3 back = normalize((viewMatrix * vec4(-.45, .6, -.75, 0.)).xyz);
+          float b = .25 + .75 * smoothstep(-.5, .9, dot(normal, back));
+          outgoingLight += f * b * (diffuseColor.rgb * 1.5 + .06) * vec3(1.15, 1., .82);
+          // unlit fur: bounce inside the coat keeps rust orange instead of deep red
+          outgoingLight += diffuseColor.rgb * vec3(.10, .115, .10) * furry;
         }
-        diffuseColor.rgb *= mix(.55, 1.12, vLen < .002 ? .8 : vShell);`);
+        #include <opaque_fragment>`);
   };
   const mesh = new THREE.Mesh(g, mat);
   mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false;
+  // Only the skin casts shadows: cheap, and free of strand noise.
+  const count = () => Math.max(Math.min(shells, 6), Math.round(shells * furQuality.value));
+  mesh.onBeforeShadow = () => { g.instanceCount = 1; };
+  mesh.onAfterShadow = () => { g.instanceCount = count(); };
+  mesh.onBeforeRender = () => {
+    const n = count(); g.instanceCount = n;
+    if (uShells.value !== n) { uShells.value = n; mat.uniformsNeedUpdate = true; }
+  };
   return mesh;
 }
