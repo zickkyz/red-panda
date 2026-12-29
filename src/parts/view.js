@@ -11,8 +11,8 @@ import { HEAD, JOINTS, TAIL_CURVE, VIEW_TARGET } from '../shared/constants.js';
 import { furQuality } from '../shared/fur.js';
 import { createQuality } from '../shared/quality.js';
 
-// Sharpest canvas. Phones report 3, but the last step costs 44% more pixels for little visible gain.
-export const MAX_PIXEL_RATIO = 2.5;
+// Sharpest canvas. Phones report 3, but that doubles the pixels again for little visible gain, and heats the phone.
+export const MAX_PIXEL_RATIO = 2.1;
 
 // Runs after OutputPass, on display colours.
 const FinishShader = {
@@ -74,8 +74,8 @@ export function createView(ctx) {
 
   // --- quality: resolution first, then fur shells; follows the measured speed both ways (shared/quality.js).
   // Starts at START and gets sharper only once that runs smoothly. Off for ?t= shots, so those repeat exactly.
-  const START = 2, levels = [ // [pixels per CSS pixel on a screen of density d, fur]
-    [(d) => Math.min(d, MAX_PIXEL_RATIO), 1], [(d) => Math.min(d, 2.1), 1],
+  const START = 1, levels = [ // [pixels per CSS pixel on a screen of density d, fur]
+    [(d) => Math.min(d, MAX_PIXEL_RATIO), 1],
     ...[[1, 1], [0.85, 0.9], [0.75, 0.75], [0.62, 0.6], [0.5, 0.45]].map(([k, fur]) => [(d) => Math.min(d, 1.75) * k, fur])];
   const quality = createQuality({ count: levels.length, start: START });
   let density = 1, last = 0;
@@ -88,6 +88,19 @@ export function createView(ctx) {
     if (quality.frame(ms)) applyLevel();
   }
 
+  // Draws everything hidden once, so that the first toy, crumb or open mouth does not stop the game to build its shader.
+  let warm = false;
+  function warmUp() {
+    const hidden = [], empty = []; warm = true;
+    scene.traverse((o) => {
+      if (!o.visible) { hidden.push(o); o.visible = true; }
+      if (o.geometry?.instanceCount === 0) { empty.push(o.geometry); o.geometry.instanceCount = 1; }
+    });
+    composer.render();
+    for (const o of hidden) o.visible = false;
+    for (const g of empty) g.instanceCount = 0;
+  }
+
   return {
     update() {
       if (fixedCam || touched || calm) return;
@@ -98,12 +111,13 @@ export function createView(ctx) {
       camera.position.setFromSpherical(sph).add(controls.target);
     },
     render() {
+      if (!warm && !frozen) warmUp();
       if (!frozen) watchSpeed();
       controls.update(); composer.render();
     },
     resize(width, height, pixelRatio) {
       density = pixelRatio;
-      quality.setTop(density > 2.1 ? 0 : density > 1.75 ? 1 : START); // the levels above would look the same
+      quality.setTop(density > 1.75 ? 0 : START); // the level above would look the same
       applyLevel(); composer.setSize(width, height);
       finish.uniforms.uAspect.value = width / height;
       if (fixedCam) { controls.minDistance = 0.5; controls.maxDistance = 30; return; }

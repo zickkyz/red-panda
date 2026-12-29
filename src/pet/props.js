@@ -263,6 +263,7 @@ export function createProps(ctx) {
   for (const kind in KINDS) { // built up front, so the first grab does not stutter
     const mesh = new THREE.Mesh(KINDS[kind].make(), new THREE.MeshStandardMaterial({
       vertexColors: true, roughness: KINDS[kind].rough, transparent: true, side: THREE.DoubleSide,
+      forceSinglePass: true, // two passes would make three.js set the material up again every frame
     }));
     mesh.castShadow = mesh.receiveShadow = true; mesh.visible = mesh.frustumCulled = false; ctx.scene.add(mesh);
     models[kind] = { mesh, kind, prop: null, leaving: -1, age: 0, still: 0, rest: false, eaten: 0, velocity: V() };
