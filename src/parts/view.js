@@ -9,6 +9,10 @@ import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { HEAD, JOINTS, TAIL_CURVE, VIEW_TARGET } from '../shared/constants.js';
 import { furQuality } from '../shared/fur.js';
+import { createQuality } from '../shared/quality.js';
+
+// Sharpest canvas. Phones report 3, but the last step costs 44% more pixels for little visible gain.
+export const MAX_PIXEL_RATIO = 2.5;
 
 // Runs after OutputPass, on display colours.
 const FinishShader = {
@@ -68,19 +72,20 @@ export function createView(ctx) {
   const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), 0.16, 0.65, 0.92), finish = new ShaderPass(FinishShader);
   for (const p of [new RenderPass(scene, camera), bloom, new OutputPass(), finish]) composer.addPass(p);
 
-  // --- quality: on slow machines drop resolution, then fur shells. Off for ?t= shots, so those repeat exactly. ---
-  const levels = [[1, 1], [0.85, 0.9], [0.75, 0.75], [0.62, 0.6], [0.5, 0.45]];
-  let level = 0, ratio = 1, last = 0, sum = 0, frames = 0, skip = 30;
+  // --- quality: resolution first, then fur shells; follows the measured speed both ways (shared/quality.js).
+  // Starts at START and gets sharper only once that runs smoothly. Off for ?t= shots, so those repeat exactly.
+  const START = 2, levels = [ // [pixels per CSS pixel on a screen of density d, fur]
+    [(d) => Math.min(d, MAX_PIXEL_RATIO), 1], [(d) => Math.min(d, 2.1), 1],
+    ...[[1, 1], [0.85, 0.9], [0.75, 0.75], [0.62, 0.6], [0.5, 0.45]].map(([k, fur]) => [(d) => Math.min(d, 1.75) * k, fur])];
+  const quality = createQuality({ count: levels.length, start: START });
+  let density = 1, last = 0;
+  function applyLevel() {
+    const [pixels, fur] = levels[frozen ? 0 : quality.level];
+    furQuality.value = fur; composer.setPixelRatio(pixels(density));
+  }
   function watchSpeed() {
     const now = performance.now(), ms = now - last; last = now;
-    if (skip > 0) { skip--; return; }
-    if (ms > 250) return; // hidden tab or a hiccup
-    sum += ms;
-    if (++frames < 60) return;
-    const mean = sum / frames; sum = frames = 0;
-    if (mean > 21 && level < levels.length - 1) {
-      level++; skip = 20; furQuality.value = levels[level][1]; composer.setPixelRatio(ratio * levels[level][0]);
-    }
+    if (quality.frame(ms)) applyLevel();
   }
 
   return {
@@ -97,8 +102,9 @@ export function createView(ctx) {
       controls.update(); composer.render();
     },
     resize(width, height, pixelRatio) {
-      ratio = pixelRatio;
-      composer.setPixelRatio(ratio * levels[level][0]); composer.setSize(width, height);
+      density = pixelRatio;
+      quality.setTop(density > 2.1 ? 0 : density > 1.75 ? 1 : START); // the levels above would look the same
+      applyLevel(); composer.setSize(width, height);
       finish.uniforms.uAspect.value = width / height;
       if (fixedCam) { controls.minDistance = 0.5; controls.maxDistance = 30; return; }
       // ui.js sets ctx.uiInsets (px): centre the picture in the free part, without changing the perspective

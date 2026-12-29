@@ -19,7 +19,7 @@ import { createHead } from './parts/head.js';
 import { createBody } from './parts/body.js';
 import { createTail } from './parts/tail.js';
 import { createEnvironment } from './parts/environment.js';
-import { createView } from './parts/view.js';
+import { createView, MAX_PIXEL_RATIO } from './parts/view.js';
 
 const q = new URLSearchParams(location.search);
 const only = q.get('only')?.split(',');
@@ -75,7 +75,7 @@ const ui = freezeAt === null || q.has('ui') ? createUI(ctx) : null;
 if (q.has('cam')) { camera.position.set(...q.get('cam').split(',').map(Number)); camera.lookAt(VIEW_TARGET); }
 
 function resize() {
-  const ratio = Math.min(devicePixelRatio, 1.75);
+  const ratio = Math.min(devicePixelRatio, MAX_PIXEL_RATIO);
   camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
   renderer.setPixelRatio(ratio); renderer.setSize(innerWidth, innerHeight);
   view.resize(innerWidth, innerHeight, ratio);
