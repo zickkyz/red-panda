@@ -122,6 +122,12 @@ function Methods.BindToRenderStep(_, _, _, f) table.insert(Signals, f) end
 function Methods.BindToClose() end
 function Methods.Create(_, i, info, goal) assert(raw[i] and info); return { Play = function() for k, v in goal do i[k] = v end end } end
 function Methods.Play(i) assert(raw[i].class == "Sound") end
+-- อาร์กิวเมนต์ที่ 3: "art" = ภาพ UI โหลดได้, "broken" = ใส่เลขแล้วแต่โหลดไม่ได้
+local art = process.args[3]
+function Methods.PreloadAsync(_, list, callback)
+	task.wait(0.3)
+	for _, i in list do callback(i.Image, if art == "art" then R.Enum.AssetFetchStatus.Success else R.Enum.AssetFetchStatus.Failure) end
+end
 local localPlayer
 local saves = {}
 function Methods.FireAllClients(r, ...) r.OnClientEvent:fire(...) end
@@ -145,7 +151,7 @@ local function import(from, parent)
 	return i
 end
 for _, name in { "Workspace", "Lighting", "ReplicatedStorage", "ServerScriptService", "StarterPlayer", "Players" } do services[name] = import(place:GetService(name), game) end
-for _, name in { "RunService", "UserInputService", "TweenService", "StarterGui", "DataStoreService", "ProximityPromptService" } do services[name] = new(name); setParent(services[name], game) end
+for _, name in { "RunService", "UserInputService", "TweenService", "StarterGui", "DataStoreService", "ProximityPromptService", "ContentProvider" } do services[name] = new(name); setParent(services[name], game) end
 for k, v in { Density = 0.38 } do services.Lighting.Atmosphere[k] = v end
 services.Workspace.CurrentCamera = new("Camera")
 services.UserInputService.TouchEnabled = process.args[2] == "touch"
@@ -177,10 +183,10 @@ end
 function run(scriptInstance)
 	return luau.load(luau.compile(sources[scriptInstance]), { debugName = tostring(scriptInstance), environment = {
 		game = game, workspace = services.Workspace, script = scriptInstance, task = task, require = requireMock, Random = Random,
-		os = { clock = function() return clock end, time = function() return 1234 end }, warn = function(...) fail(table.concat({ "warn", tostring((...)) }, " ")) end,
+		os = { clock = function() return clock end, time = function() return 1234 end }, warn = function(...) if art == "broken" and tostring((...)):find("UiArt") then return end; fail(table.concat({ "warn", tostring((...)) }, " ")) end,
 		Instance = { new = function(class) return new(class) end }, TweenInfo = { new = function(t) return { t = t } end },
 		Vector3 = R.Vector3, Vector2 = R.Vector2, CFrame = CFrame, Color3 = R.Color3, Enum = R.Enum, UDim = R.UDim, UDim2 = R.UDim2,
-		NumberSequence = R.NumberSequence, typeof = typeof,
+		NumberSequence = R.NumberSequence, Rect = R.Rect, typeof = typeof,
 	} })()
 end
 
@@ -229,6 +235,13 @@ local function shot(name)
 				local tc = i.TextColor3
 				o.text = i.Text; o.ts = i.TextSize; o.tc = { tc.R, tc.G, tc.B }; o.right = tostring(raw[i].props.TextXAlignment):find("Right") ~= nil
 			end
+			o.z = i.ZIndex
+			if i:IsA("ImageLabel") then
+				local o0, s0, tint = i.ImageRectOffset, i.ImageRectSize, i.ImageColor3
+				o.img = { o0.X, o0.Y, s0.X, s0.Y }; o.tint = { tint.R, tint.G, tint.B }
+				local c0 = raw[i].props.SliceCenter
+				if c0 then o.slice = { c0.Min.X, c0.Min.Y, c0.Max.X, c0.Max.Y, i.SliceScale } end
+			end
 			local g = i:FindFirstChildOfClass("UIGradient"); if g then o.g = g.Rotation end
 			local r = i:FindFirstChildOfClass("UICorner"); if r then o.r = r.CornerRadius.Offset end
 		end
@@ -249,6 +262,7 @@ localPlayer = addPlayer(1, "มะลิ")
 players.LocalPlayer = localPlayer
 task.spawn(run, services.ServerScriptService.Main)
 local clientFolder = services.StarterPlayer:FindFirstChildOfClass("StarterPlayerScripts")
+if art then requireMock(clientFolder.UiArt).ImageId = 123 end
 task.spawn(run, clientFolder.Main)
 step(1)
 local friend = addPlayer(2, "ต้น")
@@ -261,6 +275,8 @@ local function hudText(a) return gui[a].Text end
 check("โหลดเซฟ", localPlayer.leaderstats["หนีรอด"].Value == 9)
 check("ยศ", localPlayer:GetAttribute("Rank") == "เด็กกล้า", localPlayer:GetAttribute("Rank"))
 check("ล็อบบี้ขึ้น", gui.Lobby.Visible)
+check("สลับภาพ UI เฉพาะเมื่อโหลดได้", (gui.Lobby:FindFirstChild("logo") ~= nil) == (art == "art"))
+check("ปุ่มยังมองเห็น", art == "art" or gui.Lobby.Join.BackgroundTransparency == 0)
 shot("1 lobby")
 local action = services.ReplicatedStorage.Remotes.Action
 -- ข้อมูลมั่วจากผู้โกงต้องไม่ทำให้เซิร์ฟเวอร์พัง

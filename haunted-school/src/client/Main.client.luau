@@ -1,5 +1,6 @@
 -- ฝั่งผู้เล่น: กล้อง ไฟฉาย เสียง ปุ่ม และบรรยากาศ
 
+local ContentProvider = game:GetService("ContentProvider")
 local Lighting = game:GetService("Lighting")
 local Players = game:GetService("Players")
 local ProximityPromptService = game:GetService("ProximityPromptService")
@@ -12,6 +13,7 @@ local UserInputService = game:GetService("UserInputService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Layout = require(Shared:WaitForChild("Layout"))
 local Hud = require(script.Parent:WaitForChild("Hud"))
+local UiArt = require(script.Parent:WaitForChild("UiArt"))
 local GhostView = require(script.Parent:WaitForChild("GhostView"))
 
 local player = Players.LocalPlayer
@@ -86,6 +88,23 @@ local function act(action: string)
 end
 
 local hud = Hud.new(touch, act)
+if UiArt.ImageId ~= 0 then
+	task.spawn(function()
+		-- โหลดภาพให้เสร็จก่อนค่อยสลับ ถ้าโหลดไม่ได้จะคงหน้าจอเรียบไว้ ไม่ให้ปุ่มหาย
+		local loaded = false
+		local probe = Instance.new("ImageLabel")
+		probe.Image = UiArt.image()
+		ContentProvider:PreloadAsync({ probe }, function(_, status)
+			loaded = status == Enum.AssetFetchStatus.Success
+		end)
+		probe:Destroy()
+		if loaded then
+			hud.skin()
+		else
+			warn("โหลดภาพ UI ไม่ได้ ตรวจ ImageId ใน UiArt")
+		end
+	end)
+end
 
 UserInputService.InputBegan:Connect(function(input, processed)
 	if processed then
@@ -306,6 +325,7 @@ local function refreshHud(inside: boolean, hidden: boolean)
 	hud.update({
 		goal = if phase == "search" then "หายันต์ " .. state:GetAttribute("Found") .. "/" .. state:GetAttribute("Need") else GOALS[phase] or "",
 		sub = sub,
+		idle = phase == "idle",
 		inside = inside, hidden = hidden, lobby = not inside,
 		canSpectate = not inside and playing and friends,
 		canJoin = canJoin,

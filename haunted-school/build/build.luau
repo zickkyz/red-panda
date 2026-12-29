@@ -64,6 +64,7 @@ starter.CharacterWalkSpeed = 16
 local client = R.Instance.new("StarterPlayerScripts")
 client.Parent = starter
 script("ModuleScript", "Hud", "src/client/Hud.luau", client)
+script("ModuleScript", "UiArt", "src/client/UiArt.luau", client)
 script("ModuleScript", "GhostView", "src/client/GhostView.luau", client)
 script("LocalScript", "Main", "src/client/Main.client.luau", client)
 local players = game:GetService("Players")
